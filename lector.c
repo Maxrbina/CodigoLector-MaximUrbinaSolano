@@ -3,7 +3,7 @@
 
 #define ARCHIVO "/home/maxim/Descargas/ejemplo.txt"
 
-// revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '('),
+// revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
 int empieza(char *l, char *palabra) {
     int n = strlen(palabra);
     return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
@@ -117,7 +117,6 @@ int main() {
             } else
                 printf("Linea %d: OK, llamada a %s bien\n", num, fn);
         }
-        //  el resto de las lineas 
         else if (abre != cierra) {
             printf("Linea %d: ERROR, parentesis sin cerrar\n", num);
             errores++;
@@ -132,5 +131,11 @@ int main() {
     }
     fclose(f);
 
+    // revision final: llaves y total 
+    if (llaves != 0) {
+        printf("ERROR: las llaves { } no estan balanceadas\n");
+        errores++;
+    }
+    printf("\nTotal de errores: %d\n", errores);
     return 0;
 }
