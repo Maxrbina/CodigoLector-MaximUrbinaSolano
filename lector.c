@@ -3,13 +3,12 @@
 
 #define ARCHIVO "/home/maxim/Descargas/ejemplo.txt"
 
-// revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
+// revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '('),
 int empieza(char *l, char *palabra) {
     int n = strlen(palabra);
     return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
 }
 
-// funciones es_llamada y conocida 
 // saca el nombre antes del '(' y dice si la linea es una llamada a funcion
 int es_llamada(char *l, char *nombre) {
     int i = 0;
@@ -105,7 +104,6 @@ int main() {
             } else
                 printf("Linea %d: OK, declaracion bien\n", num);
         }
-        // revisar llamadas a funciones 
         else if (es_llamada(l, fn)) {
             if (abre != cierra) {
                 printf("Linea %d: ERROR, parentesis sin cerrar en %s\n", num, fn);
@@ -118,6 +116,18 @@ int main() {
                 errores++;
             } else
                 printf("Linea %d: OK, llamada a %s bien\n", num, fn);
+        }
+        //  el resto de las lineas 
+        else if (abre != cierra) {
+            printf("Linea %d: ERROR, parentesis sin cerrar\n", num);
+            errores++;
+        }
+        else if (ultimo == '{' || ultimo == '}' || ultimo == ';' || strncmp(l, "else", 4) == 0) {
+            printf("Linea %d: OK\n", num);
+        }
+        else {
+            printf("Linea %d: ERROR, falta ';'\n", num);
+            errores++;
         }
     }
     fclose(f);
