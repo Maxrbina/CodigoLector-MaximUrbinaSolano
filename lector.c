@@ -9,6 +9,28 @@ int empieza(char *l, char *palabra) {
     return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
 }
 
+// funciones es_llamada y conocida 
+// saca el nombre antes del '(' y dice si la linea es una llamada a funcion
+int es_llamada(char *l, char *nombre) {
+    int i = 0;
+    while ((l[i] >= 'a' && l[i] <= 'z') || (l[i] >= 'A' && l[i] <= 'Z') ||
+           (l[i] >= '0' && l[i] <= '9') || l[i] == '_') {
+        nombre[i] = l[i];
+        i++;
+    }
+    nombre[i] = '\0';
+    return i > 0 && l[i] == '(';
+}
+
+// funciones que el programa conoce
+int conocida(char *nombre) {
+    char *lista[] = {"printf", "scanf", "puts", "gets", "getchar", "return",
+                     "strlen", "strcpy", "strcmp", "fopen", "fclose", "free", "exit"};
+    for (int i = 0; i < 13; i++)
+        if (strcmp(nombre, lista[i]) == 0) return 1;
+    return 0;
+}
+
 int main() {
     char nombre[200] = ARCHIVO, linea[256], fn[256];
     int num = 0, llaves = 0, errores = 0;
@@ -70,7 +92,6 @@ int main() {
             } else
                 printf("Linea %d: OK, condicion/ciclo bien\n", num);
         }
-        //  revisar declaraciones y funciones 
         else if (empieza(l, "int") || empieza(l, "float") || empieza(l, "char") || empieza(l, "double")) {
             if (strchr(l, '(')) {
                 if (abre != cierra) {
@@ -83,6 +104,20 @@ int main() {
                 errores++;
             } else
                 printf("Linea %d: OK, declaracion bien\n", num);
+        }
+        // revisar llamadas a funciones 
+        else if (es_llamada(l, fn)) {
+            if (abre != cierra) {
+                printf("Linea %d: ERROR, parentesis sin cerrar en %s\n", num, fn);
+                errores++;
+            } else if (ultimo != ';') {
+                printf("Linea %d: ERROR, falta ';' despues de %s(...)\n", num, fn);
+                errores++;
+            } else if (!conocida(fn)) {
+                printf("Linea %d: ERROR, no conozco la funcion '%s' (revisa como la escribiste)\n", num, fn);
+                errores++;
+            } else
+                printf("Linea %d: OK, llamada a %s bien\n", num, fn);
         }
     }
     fclose(f);
