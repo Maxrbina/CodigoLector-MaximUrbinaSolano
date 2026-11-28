@@ -63,13 +63,26 @@ int main() {
             } else
                 printf("Linea %d: OK, printf bien\n", num);
         }
-        // revisar if / while / for
         else if (empieza(l, "if") || empieza(l, "while") || empieza(l, "for")) {
             if (abre == 0 || abre != cierra) {
                 printf("Linea %d: ERROR, parentesis mal en la condicion\n", num);
                 errores++;
             } else
                 printf("Linea %d: OK, condicion/ciclo bien\n", num);
+        }
+        //  revisar declaraciones y funciones 
+        else if (empieza(l, "int") || empieza(l, "float") || empieza(l, "char") || empieza(l, "double")) {
+            if (strchr(l, '(')) {
+                if (abre != cierra) {
+                    printf("Linea %d: ERROR, parentesis sin cerrar en la funcion\n", num);
+                    errores++;
+                } else
+                    printf("Linea %d: OK, funcion\n", num);
+            } else if (ultimo != ';') {
+                printf("Linea %d: ERROR, falta ';' en la declaracion\n", num);
+                errores++;
+            } else
+                printf("Linea %d: OK, declaracion bien\n", num);
         }
     }
     fclose(f);
