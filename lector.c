@@ -1,7 +1,10 @@
 #include <stdio.h>
+#include <stdlib.h>   // getenv
 #include <string.h>
 
-#define ARCHIVO "/home/maxim/Descargas/ejemplo.txt"
+// el archivo se busca dentro del HOME
+// Archivo a revisar. Se busca dentro de la carpeta HOME del usuario que ejecuta el programa
+#define ARCHIVO "Descargas/ejemplo.txt"
 
 // revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
 int empieza(char *l, char *palabra) {
@@ -31,15 +34,22 @@ int conocida(char *nombre) {
 }
 
 int main() {
-    char nombre[200] = ARCHIVO, linea[256], fn[256];
+    char nombre[300], linea[256], fn[256];
+    char *home = getenv("HOME");           // carpeta personal, ej: /home/maxim
     int num = 0, llaves = 0, errores = 0;
+
+    if (home == NULL) {
+        printf("No se encontro la variable HOME\n");
+        return 1;
+    }
+    snprintf(nombre, sizeof(nombre), "%s/%s", home, ARCHIVO);   // /home/maxim/Descargas/ejemplo.txt
 
     FILE *f = fopen(nombre, "r");
     if (f == NULL) {
         printf("No se pudo abrir el archivo: %s\n", nombre);
         return 1;
     }
-
+    printf("Leyendo: %s\n\n", nombre);
 
     while (fgets(linea, sizeof(linea), f)) {
         num++;
@@ -131,7 +141,6 @@ int main() {
     }
     fclose(f);
 
-    // revision final: llaves y total 
     if (llaves != 0) {
         printf("ERROR: las llaves { } no estan balanceadas\n");
         errores++;
