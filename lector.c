@@ -1,15 +1,15 @@
-
 #include <stdio.h>
 #include <stdlib.h>   // getenv
 #include <string.h>
 
+// Archivo a revisar. Se busca dentro de la carpeta HOME del usuario que ejecuta el programa
+// (en Linux en ingles seria "Downloads/ejemplo.txt")
 #define ARCHIVO "Descargas/ejemplo.txt"
 
 int total_ok = 0, total_error = 0;                    // contadores del resumen
 int llaves = 0;                                      // llaves { abiertas en todo el archivo
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
 char actual[256];                                    // la linea actual (para mostrarla si hay error)
-// ===== NUEVO (paso 13): variable global =====
 int en_comentario = 0;   // 1 si estamos dentro de un /* ... */
 
 // revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
@@ -18,7 +18,6 @@ int empieza(char *l, char *palabra) {
     return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
 }
 
-// limpiar() y fin_caracter(): quitan comentarios y espacios =====
 // ayuda: l[i] es una comilla simple ('). Devuelve la posicion donde se cierra ('a', '\n', '"')
 int fin_caracter(char *l, int i) {
     i++;
@@ -82,6 +81,48 @@ void mal(int num, char *msg) {
     printf("Linea %3d: [ERROR]  %s\n", num, msg);
     if (actual[0] != '\0') printf("           >> %s\n", actual);   // muestra la linea con el error
     total_error++;
+}
+
+// contar(): cuenta simbolos sin mirar lo que va entre comillas 
+// cuenta comillas, parentesis y llaves de la linea (sin contar lo que esta dentro de comillas)
+// los parentesis se comparan linea por linea (abre contra cierra); las llaves en todo el archivo
+void contar(char *l, int num) {
+    int en_texto = 0;
+    for (int i = 0; l[i] != '\0'; i++) {
+        if (en_texto) {
+            if (l[i] == '\\' && l[i + 1] != '\0') i++;
+            else if (l[i] == '"') {
+                en_texto = 0;
+                comillas++;
+            }
+            continue;
+        }
+        if (l[i] == '\'') {
+            i = fin_caracter(l, i);
+            if (l[i] == '\0') break;
+            continue;
+        }
+        if (l[i] == '"') {
+            en_texto = 1;
+            comillas++;
+        }
+        else if (l[i] == '(') {
+            abre++;
+        }
+        else if (l[i] == ')') {
+            cierra++;
+        }
+        else if (l[i] == '{') {
+            llaves++;
+        }
+        else if (l[i] == '}') {
+            llaves--;
+            if (llaves < 0) {
+                mal(num, "'}' de mas: no hay '{' que abrir");
+                llaves = 0;
+            }
+        }
+    }
 }
 
 // saca el nombre antes del '(' y dice si la linea es una llamada a funcion
@@ -188,23 +229,16 @@ int main() {
         num++;
         linea[strcspn(linea, "\r\n")] = '\0';
 
-        // ===== NUEVO (paso 13): limpiar() quita los comentarios =====
-        limpiar(linea);                        // quita espacios y comentarios (// y /* */)
+        // ===== NUEVO (paso 14): contar() y texto sin cerrar =====
+        int abierta = limpiar(linea);          // quita espacios y comentarios (// y /* */)
         char *l = linea;
         if (*l == '\0') continue;              // linea vacia o solo comentario
 
-        int len = strlen(l);
-        abre = 0; cierra = 0; comillas = 0;    // reiniciar los contadores de la linea
-        for (int i = 0; i < len; i++) {        // contar simbolos
-            if (l[i] == '"') comillas++;
-            if (l[i] == '(') abre++;
-            if (l[i] == ')') cierra++;
-            if (l[i] == '{') llaves++;
-            if (l[i] == '}') llaves--;
-        }
-
         strcpy(actual, l);                     // guardarla para mostrarla si hay error
-        revisar_linea(l, num);
+        abre = 0; cierra = 0; comillas = 0;    // reiniciar los contadores de la linea
+        contar(l, num);                        // cuenta ( ) { } y comillas (sin lo que va entre comillas)
+        if (abierta) mal(num, "texto sin cerrar (falta la comilla \")");
+        else revisar_linea(l, num);
     }
     fclose(f);
 
