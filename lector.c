@@ -1,24 +1,77 @@
+
 #include <stdio.h>
 #include <stdlib.h>   // getenv
 #include <string.h>
 
-// Archivo a revisar. Se busca dentro de la carpeta HOME del usuario que ejecuta el programa
 #define ARCHIVO "Descargas/ejemplo.txt"
 
-// variable global 
 int total_ok = 0, total_error = 0;                    // contadores del resumen
 int llaves = 0;                                      // llaves { abiertas en todo el archivo
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
 char actual[256];                                    // la linea actual (para mostrarla si hay error)
+// ===== NUEVO (paso 13): variable global =====
+int en_comentario = 0;   // 1 si estamos dentro de un /* ... */
 
-// funcion empieza() 
 // revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
 int empieza(char *l, char *palabra) {
     int n = strlen(palabra);
     return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
 }
 
-// funciones ok() y mal() 
+// limpiar() y fin_caracter(): quitan comentarios y espacios =====
+// ayuda: l[i] es una comilla simple ('). Devuelve la posicion donde se cierra ('a', '\n', '"')
+int fin_caracter(char *l, int i) {
+    i++;
+    while (l[i] != '\0' && l[i] != '\'') {
+        if (l[i] == '\\' && l[i + 1] != '\0') i++;
+        i++;
+    }
+    return i;
+}
+
+// quita espacios y comentarios de la linea. Devuelve 1 si quedo un texto sin cerrar
+int limpiar(char *linea) {
+    char nueva[256];
+    int j = 0, en_texto = 0;
+
+    for (int i = 0; linea[i] != '\0'; i++) {
+        if (en_comentario) {                       // dentro de /* ... */
+            if (linea[i] == '*' && linea[i + 1] == '/') {
+                en_comentario = 0;
+                i++;
+            }
+            continue;
+        }
+        if (en_texto) {                            // dentro de "..."
+            nueva[j++] = linea[i];
+            if (linea[i] == '\\' && linea[i + 1] != '\0') nueva[j++] = linea[++i];
+            else if (linea[i] == '"') en_texto = 0;
+            continue;
+        }
+        if (linea[i] == '/' && linea[i + 1] == '/') break;     // comentario //
+        if (linea[i] == '/' && linea[i + 1] == '*') {          // empieza /* ... */
+            en_comentario = 1;
+            i++;
+            continue;
+        }
+        if (linea[i] == '\'') {                    // un caracter como 'a' o '"'
+            int fin = fin_caracter(linea, i);
+            while (i <= fin && linea[i] != '\0') nueva[j++] = linea[i++];
+            i--;
+            continue;
+        }
+        if (linea[i] == '"') en_texto = 1;
+        nueva[j++] = linea[i];
+    }
+    nueva[j] = '\0';
+
+    while (j > 0 && (nueva[j - 1] == ' ' || nueva[j - 1] == '\t')) nueva[--j] = '\0';   // espacios del final
+    int k = 0;
+    while (nueva[k] == ' ' || nueva[k] == '\t') k++;                                     // espacios del inicio
+    strcpy(linea, nueva + k);
+    return en_texto;
+}
+
 // ---------- mensajes (antes se repetia el printf y el errores++ en cada linea) ----------
 void ok(int num, char *msg) {
     printf("Linea %3d: [OK]     %s\n", num, msg);
@@ -31,7 +84,6 @@ void mal(int num, char *msg) {
     total_error++;
 }
 
-// es_llamada() y conocida() 
 // saca el nombre antes del '(' y dice si la linea es una llamada a funcion
 int es_llamada(char *l, char *nombre) {
     int i = 0;
@@ -55,7 +107,6 @@ int conocida(char *nombre) {
     return 0;
 }
 
-// revisar_linea(): aqui queda toda la cadena de revisiones
 // revisa UNA linea (ya limpia) y dice si esta bien o mal
 void revisar_linea(char *l, int num) {
     char texto[400];
@@ -137,9 +188,10 @@ int main() {
         num++;
         linea[strcspn(linea, "\r\n")] = '\0';
 
-        char *l = linea;                       // quitar espacios del inicio
-        while (*l == ' ' || *l == '\t') l++;
-        if (*l == '\0' || strncmp(l, "//", 2) == 0 || strncmp(l, "/*", 2) == 0) continue;
+        // ===== NUEVO (paso 13): limpiar() quita los comentarios =====
+        limpiar(linea);                        // quita espacios y comentarios (// y /* */)
+        char *l = linea;
+        if (*l == '\0') continue;              // linea vacia o solo comentario
 
         int len = strlen(l);
         abre = 0; cierra = 0; comillas = 0;    // reiniciar los contadores de la linea
@@ -157,6 +209,7 @@ int main() {
     fclose(f);
 
     actual[0] = '\0';
+    if (en_comentario) mal(num, "comentario /* ... */ sin cerrar");
     if (llaves != 0) mal(num, "las llaves { } no estan balanceadas");
 
     printf("\nLineas leidas: %d | Correctas: %d | Errores: %d\n", num, total_ok, total_error);
