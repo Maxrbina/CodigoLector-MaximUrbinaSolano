@@ -83,7 +83,6 @@ void mal(int num, char *msg) {
     total_error++;
 }
 
-// contar(): cuenta simbolos sin mirar lo que va entre comillas 
 // cuenta comillas, parentesis y llaves de la linea (sin contar lo que esta dentro de comillas)
 // los parentesis se comparan linea por linea (abre contra cierra); las llaves en todo el archivo
 void contar(char *l, int num) {
@@ -148,6 +147,124 @@ int conocida(char *nombre) {
     return 0;
 }
 
+//  revisar_llamada(): valida printf (% y argumentos) 
+// revisa printf(...) y scanf(...): comillas, % y argumentos
+void revisar_llamada(char *l, int num, char *nombre) {
+    char texto[200];
+    int i = strlen(nombre);
+    int especif = 0, args = 0;
+
+    while (l[i] == ' ') i++;
+    if (l[i] != '(') {
+        sprintf(texto, "falta '(' despues de %s", nombre);
+        mal(num, texto);
+        return;
+    }
+    i++;
+    while (l[i] == ' ') i++;
+    if (l[i] != '"') {
+        sprintf(texto, "%s debe empezar con un texto entre comillas", nombre);
+        mal(num, texto);
+        return;
+    }
+    i++;
+
+    // recorrer el texto contando los % (%d, %s, %f ...)
+    while (l[i] != '\0' && l[i] != '"') {
+        if (l[i] == '\\') {                 // salto como \n, \t o \"
+            i++;
+            if (l[i] != '\0') i++;
+            continue;
+        }
+        if (l[i] == '%') {
+            i++;
+            if (l[i] == '%') {              // %% es un % normal
+                i++;
+                continue;
+            }
+            while (l[i] != '\0' && strchr("0123456789.-+ lh", l[i]) != NULL) i++;
+            if (l[i] != '\0' && strchr("dicufsxXp", l[i]) != NULL) {
+                especif++;
+                i++;
+            } else {
+                sprintf(texto, "especificador de formato invalido despues de '%%' en %s", nombre);
+                mal(num, texto);
+                return;
+            }
+            continue;
+        }
+        i++;
+    }
+    if (l[i] != '"') {
+        sprintf(texto, "falta la comilla de cierre del texto en %s", nombre);
+        mal(num, texto);
+        return;
+    }
+    i++;
+    while (l[i] == ' ') i++;
+
+    // contar los argumentos que van despues de las comas
+    if (l[i] == ',') {
+        int prof = 0, en_texto = 0, inicio = 1;
+        args = 1;
+        i++;
+        while (l[i] != '\0') {
+            char c = l[i];
+            if (en_texto) {
+                if (c == '\\' && l[i + 1] != '\0') i++;
+                else if (c == '"') en_texto = 0;
+                i++;
+                continue;
+            }
+            if (inicio && c != ' ') {       // c es la primera letra de un argumento
+                inicio = 0;
+            }
+            if (c == '\'') {
+                i = fin_caracter(l, i);
+                if (l[i] == '\0') break;
+            }
+            else if (c == '"') en_texto = 1;
+            else if (c == '(') prof++;
+            else if (c == ')') {
+                if (prof == 0) break;
+                prof--;
+            }
+            else if (c == ',' && prof == 0) {
+                args++;
+                inicio = 1;
+            }
+            i++;
+        }
+        if (inicio) {
+            sprintf(texto, "falta un argumento despues de la coma en %s", nombre);
+            mal(num, texto);
+            return;
+        }
+    } else if (l[i] != ')') {
+        sprintf(texto, "despues del texto se esperaba ',' o ')' en %s", nombre);
+        mal(num, texto);
+        return;
+    }
+
+    if (l[i] != ')') {
+        sprintf(texto, "falta ')' de cierre en %s", nombre);
+        mal(num, texto);
+        return;
+    }
+    i++;
+    while (l[i] == ' ') i++;
+    if (l[i] != ';') {
+        sprintf(texto, "falta ';' al final del %s", nombre);
+        mal(num, texto);
+    } else if (especif != args) {
+        sprintf(texto, "%s tiene %d especificador(es) de formato pero %d argumento(s)", nombre, especif, args);
+        mal(num, texto);
+    } else {
+        sprintf(texto, "%s correcto: comillas, formato, argumentos, ')' y ';'", nombre);
+        ok(num, texto);
+    }
+}
+
 // revisa UNA linea (ya limpia) y dice si esta bien o mal
 void revisar_linea(char *l, int num) {
     char texto[400];
@@ -162,12 +279,9 @@ void revisar_linea(char *l, int num) {
     else if (l[0] == '#') {
         ok(num, "directiva correcta");          // #define, #ifdef ...
     }
+    //  printf usa revisar_llamada() 
     else if (empieza(l, "printf")) {
-        if (l[6] != '(') mal(num, "falta '(' despues de printf");
-        else if (comillas == 0 || comillas % 2 != 0) mal(num, "faltan comillas en el printf");
-        else if (abre != cierra) mal(num, "parentesis sin cerrar en el printf");
-        else if (ultimo != ';') mal(num, "falta ';' en el printf");
-        else ok(num, "printf bien");
+        revisar_llamada(l, num, "printf");
     }
     else if (empieza(l, "if") || empieza(l, "while") || empieza(l, "for")) {
         if (abre == 0 || abre != cierra) mal(num, "parentesis mal en la condicion");
@@ -229,7 +343,6 @@ int main() {
         num++;
         linea[strcspn(linea, "\r\n")] = '\0';
 
-        // ===== NUEVO (paso 14): contar() y texto sin cerrar =====
         int abierta = limpiar(linea);          // quita espacios y comentarios (// y /* */)
         char *l = linea;
         if (*l == '\0') continue;              // linea vacia o solo comentario
