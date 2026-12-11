@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>   // getenv
 #include <string.h>
+#include <ctype.h>
 
 // Archivo a revisar. Se busca dentro de la carpeta HOME del usuario que ejecuta el programa
 // (en Linux en ingles seria "Downloads/ejemplo.txt")
@@ -11,11 +12,17 @@ int llaves = 0;                                      // llaves { abiertas en tod
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
 char actual[256];                                    // la linea actual (para mostrarla si hay error)
 int en_comentario = 0;   // 1 si estamos dentro de un /* ... */
+// 
+int total_aviso = 0;     // contador de avisos
 
-// revisa que la linea empiece con la palabra (ej. "if" seguido de espacio o '(')
+// prototipo =====
+void revisar_linea(char *l, int num);   // prototipo: se usa antes de definirla
+
+// ===== MEJORADO (paso 17): empieza() ahora reconoce la palabra completa (else, do...) =====
+// 1 si la linea empieza con la palabra completa (ej: "if" si, "iface" no)
 int empieza(char *l, char *palabra) {
     int n = strlen(palabra);
-    return strncmp(l, palabra, n) == 0 && (l[n] == ' ' || l[n] == '(');
+    return strncmp(l, palabra, n) == 0 && !(isalnum(l[n]) || l[n] == '_');
 }
 
 // ayuda: l[i] es una comilla simple ('). Devuelve la posicion donde se cierra ('a', '\n', '"')
@@ -83,6 +90,14 @@ void mal(int num, char *msg) {
     total_error++;
 }
 
+// funcion aviso() =====
+// un aviso no es un error: es algo que conviene revisar
+void aviso(int num, char *msg) {
+    printf("Linea %3d: [AVISO]  %s\n", num, msg);
+    if (actual[0] != '\0') printf("           >> %s\n", actual);
+    total_aviso++;
+}
+
 // cuenta comillas, parentesis y llaves de la linea (sin contar lo que esta dentro de comillas)
 // los parentesis se comparan linea por linea (abre contra cierra); las llaves en todo el archivo
 void contar(char *l, int num) {
@@ -147,16 +162,13 @@ int conocida(char *nombre) {
     return 0;
 }
 
-//  revisar_llamada() tambien revisa scanf (&) 
 // revisa printf(...) y scanf(...): comillas, % y argumentos
 void revisar_llamada(char *l, int num, char *nombre) {
     char texto[200];
     int i = strlen(nombre);
     int especif = 0, args = 0;
-    // >>> NUEVO (scanf)
     int es_scanf = strcmp(nombre, "scanf") == 0;
     char tipos_f[20];                       // guarda el tipo de cada % (d, s, f ...)
-    // <<< fin de lo nuevo
 
     while (l[i] == ' ') i++;
     if (l[i] != '(') {
@@ -188,9 +200,7 @@ void revisar_llamada(char *l, int num, char *nombre) {
             }
             while (l[i] != '\0' && strchr("0123456789.-+ lh", l[i]) != NULL) i++;
             if (l[i] != '\0' && strchr("dicufsxXp", l[i]) != NULL) {
-    // >>> NUEVO (scanf)
                 if (especif < 20) tipos_f[especif] = l[i];
-    // <<< fin de lo nuevo
                 especif++;
                 i++;
             } else {
@@ -225,13 +235,11 @@ void revisar_llamada(char *l, int num, char *nombre) {
             }
             if (inicio && c != ' ') {       // c es la primera letra de un argumento
                 inicio = 0;
-    // >>> NUEVO (scanf)
                 if (es_scanf && args <= especif && args <= 20 && tipos_f[args - 1] != 's' && c != '&') {
                     sprintf(texto, "scanf: al argumento %d le falta el & (ej. &variable)", args);
                     mal(num, texto);
                     return;
                 }
-    // <<< fin de lo nuevo
             }
             if (c == '\'') {
                 i = fin_caracter(l, i);
@@ -279,11 +287,62 @@ void revisar_llamada(char *l, int num, char *nombre) {
     }
 }
 
+//  revisar_control(): if/while/for/switch =====
+// revisa if / while / for / switch
+void revisar_control(char *l, int num, char *palabra) {
+    char texto[200];
+    int i = strlen(palabra), prof = 0, puntos = 0;
+    int es_for = strcmp(palabra, "for") == 0;
+
+    while (l[i] == ' ') i++;
+    if (l[i] != '(') {
+        sprintf(texto, "'%s' necesita '(' despues de la palabra", palabra);
+        mal(num, texto);
+        return;
+    }
+    for (; l[i] != '\0'; i++) {             // buscar el ')' que cierra, contando los ';' de adentro
+        if (l[i] == '(') prof++;
+        if (l[i] == ')') {
+            prof--;
+            if (prof == 0) break;
+        }
+        if (l[i] == ';' && prof == 1) puntos++;
+    }
+    if (prof != 0) {
+        sprintf(texto, "falta ')' para cerrar el '%s'", palabra);
+        mal(num, texto);
+        return;
+    }
+    if (es_for && puntos != 2) {
+        sprintf(texto, "el for necesita 2 ';' dentro del parentesis (tiene %d)", puntos);
+        mal(num, texto);
+        return;
+    }
+    if (!es_for && puntos > 0) {
+        sprintf(texto, "'%s' no lleva ';' dentro del parentesis", palabra);
+        mal(num, texto);
+        return;
+    }
+
+    char *resto = l + i + 1;                // lo que sigue despues del ')'
+    while (*resto == ' ') resto++;
+    if (*resto == ';' && (strcmp(palabra, "if") == 0 || es_for)) {
+        sprintf(texto, "'%s(...)' seguido de ';': el cuerpo queda vacio, revisa si es intencional", palabra);
+        aviso(num, texto);
+        return;
+    }
+    sprintf(texto, "'%s' correcto", palabra);
+    ok(num, texto);
+    if (*resto != '\0' && *resto != '{' && strcmp(resto, ";") != 0)
+        revisar_linea(resto, num);          // si hay algo mas en la misma linea, tambien se revisa
+}
+
 // revisa UNA linea (ya limpia) y dice si esta bien o mal
 void revisar_linea(char *l, int num) {
     char texto[400];
     char ultimo = l[strlen(l) - 1];
     char fn[256];
+    char *resto;
     if (strncmp(l, "#include", 8) == 0) {
         if ((strchr(l, '<') && strchr(l, '>')) || comillas == 2)
             ok(num, "include bien");
@@ -296,13 +355,39 @@ void revisar_linea(char *l, int num) {
     else if (empieza(l, "printf")) {
         revisar_llamada(l, num, "printf");
     }
-    //
     else if (empieza(l, "scanf")) {
         revisar_llamada(l, num, "scanf");
     }
-    else if (empieza(l, "if") || empieza(l, "while") || empieza(l, "for")) {
-        if (abre == 0 || abre != cierra) mal(num, "parentesis mal en la condicion");
-        else ok(num, "condicion/ciclo bien");
+    // ===== MEJORADO (paso 17): llaves, else, do, if/while/for/switch, case, break, return =====
+    else if (l[0] == '{' || l[0] == '}') {
+        ok(num, "llave de bloque");
+        resto = l + 1;
+        while (*resto == ' ') resto++;
+        if (*resto != '\0' && strcmp(resto, ";") != 0) revisar_linea(resto, num);   // ej: } else {
+    }
+    else if (empieza(l, "else") || empieza(l, "do")) {
+        int n = (l[0] == 'e') ? 4 : 2;
+        resto = l + n;
+        while (*resto == ' ') resto++;
+        sprintf(texto, "'%s' correcto", (n == 4) ? "else" : "do");
+        ok(num, texto);
+        if (*resto != '\0') revisar_linea(resto, num);
+    }
+    else if (empieza(l, "if"))     { revisar_control(l, num, "if"); }
+    else if (empieza(l, "while"))  { revisar_control(l, num, "while"); }
+    else if (empieza(l, "for"))    { revisar_control(l, num, "for"); }
+    else if (empieza(l, "switch")) { revisar_control(l, num, "switch"); }
+    else if (empieza(l, "case") || empieza(l, "default")) {
+        if (strchr(l, ':') != NULL) ok(num, "etiqueta case/default correcta");
+        else mal(num, "falta ':' en el case/default");
+    }
+    else if (empieza(l, "break") || empieza(l, "continue")) {
+        if (ultimo == ';') ok(num, "break/continue correcto");
+        else mal(num, "falta ';' despues de break/continue");
+    }
+    else if (empieza(l, "return")) {
+        if (ultimo == ';') ok(num, "return correcto");
+        else mal(num, "falta ';' al final del return");
     }
     else if (empieza(l, "int") || empieza(l, "float") || empieza(l, "char") || empieza(l, "double")) {
         if (strchr(l, '(')) {
@@ -330,8 +415,13 @@ void revisar_linea(char *l, int num) {
     else if (abre != cierra) {
         mal(num, "parentesis sin cerrar");
     }
-    else if (ultimo == ';' || ultimo == '{' || ultimo == '}' || strncmp(l, "else", 4) == 0) {
+    //  ya no hace falta mirar el else aqui =====
+    else if (ultimo == ';' || ultimo == '{' || ultimo == '}') {
         ok(num, "linea correcta");
+    }
+    // avisar si la sentencia sigue en la otra linea =====
+    else if (strchr(",(+-*/&|=", ultimo) != NULL) {
+        aviso(num, "la sentencia parece seguir en la siguiente linea");
     }
     else {
         mal(num, "falta ';' al final de la linea");
@@ -376,6 +466,6 @@ int main() {
     if (en_comentario) mal(num, "comentario /* ... */ sin cerrar");
     if (llaves != 0) mal(num, "las llaves { } no estan balanceadas");
 
-    printf("\nLineas leidas: %d | Correctas: %d | Errores: %d\n", num, total_ok, total_error);
+    printf("\nLineas leidas: %d | Correctas: %d | Errores: %d | Avisos: %d\n", num, total_ok, total_error, total_aviso);
     return total_error == 0 ? 0 : 1;
 }
