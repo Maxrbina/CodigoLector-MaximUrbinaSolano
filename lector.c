@@ -12,13 +12,12 @@ int llaves = 0;                                      // llaves { abiertas en tod
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
 char actual[256];                                    // la linea actual (para mostrarla si hay error)
 int en_comentario = 0;   // 1 si estamos dentro de un /* ... */
-// 
 int total_aviso = 0;     // contador de avisos
+// ===== NUEVO (paso 18): variable global =====
+int hay_main = 0;        // 1 si se encontro la funcion main
 
-// prototipo =====
 void revisar_linea(char *l, int num);   // prototipo: se usa antes de definirla
 
-// ===== MEJORADO (paso 17): empieza() ahora reconoce la palabra completa (else, do...) =====
 // 1 si la linea empieza con la palabra completa (ej: "if" si, "iface" no)
 int empieza(char *l, char *palabra) {
     int n = strlen(palabra);
@@ -90,7 +89,6 @@ void mal(int num, char *msg) {
     total_error++;
 }
 
-// funcion aviso() =====
 // un aviso no es un error: es algo que conviene revisar
 void aviso(int num, char *msg) {
     printf("Linea %3d: [AVISO]  %s\n", num, msg);
@@ -287,7 +285,6 @@ void revisar_llamada(char *l, int num, char *nombre) {
     }
 }
 
-//  revisar_control(): if/while/for/switch =====
 // revisa if / while / for / switch
 void revisar_control(char *l, int num, char *palabra) {
     char texto[200];
@@ -337,6 +334,68 @@ void revisar_control(char *l, int num, char *palabra) {
         revisar_linea(resto, num);          // si hay algo mas en la misma linea, tambien se revisa
 }
 
+// ===== revisar_declaracion() =====
+char *tipos[] = {"int", "float", "double", "char", "long", "short", "unsigned", "signed", "void", "FILE", "size_t", NULL};
+
+// 1 si la linea empieza con un tipo de dato
+int es_tipo(char *l) {
+    for (int t = 0; tipos[t] != NULL; t++)
+        if (empieza(l, tipos[t])) return 1;
+    return 0;
+}
+
+// revisa:  int a = 5;   float x;   int main() {
+void revisar_declaracion(char *l, int num) {
+    char nombre[50], texto[200];
+    int i = 0, j = 0;
+    char ultimo = l[strlen(l) - 1];
+
+    while (es_tipo(l + i)) {                // saltar los tipos (ej: unsigned long int)
+        while (isalnum(l[i]) || l[i] == '_') i++;
+        while (l[i] == ' ' || l[i] == '*') i++;
+    }
+    if (!(isalpha(l[i]) || l[i] == '_')) {
+        mal(num, "falta un nombre valido despues del tipo (no puede empezar con numero)");
+        return;
+    }
+    while ((isalnum(l[i]) || l[i] == '_') && j < 49) nombre[j++] = l[i++];
+    nombre[j] = '\0';
+    while (l[i] == ' ') i++;
+
+    if (l[i] == '(') {                      // es una funcion
+        if (strcmp(nombre, "main") == 0) hay_main = 1;
+        if (abre != cierra) {
+            sprintf(texto, "parentesis sin cerrar en la funcion '%s'", nombre);
+            mal(num, texto);
+        } else if (ultimo == '{' || ultimo == ')' || ultimo == ';') {
+            sprintf(texto, "funcion '%s' correcta", nombre);
+            ok(num, texto);
+        } else {
+            sprintf(texto, "la funcion '%s' debe terminar en ')', ';' o '{'", nombre);
+            mal(num, texto);
+        }
+        return;
+    }
+
+    char *igual = strchr(l, '=');           // es una variable
+    if (igual != NULL) {
+        igual++;
+        while (*igual == ' ') igual++;
+        if (*igual == ';' || *igual == ',' || *igual == '\0') {
+            sprintf(texto, "falta el valor despues de '=' en '%s'", nombre);
+            mal(num, texto);
+            return;
+        }
+    }
+    if (ultimo != ';') {
+        sprintf(texto, "falta ';' al final de la declaracion de '%s'", nombre);
+        mal(num, texto);
+    } else {
+        sprintf(texto, "declaracion de '%s' correcta", nombre);
+        ok(num, texto);
+    }
+}
+
 // revisa UNA linea (ya limpia) y dice si esta bien o mal
 void revisar_linea(char *l, int num) {
     char texto[400];
@@ -358,7 +417,6 @@ void revisar_linea(char *l, int num) {
     else if (empieza(l, "scanf")) {
         revisar_llamada(l, num, "scanf");
     }
-    // ===== MEJORADO (paso 17): llaves, else, do, if/while/for/switch, case, break, return =====
     else if (l[0] == '{' || l[0] == '}') {
         ok(num, "llave de bloque");
         resto = l + 1;
@@ -389,13 +447,9 @@ void revisar_linea(char *l, int num) {
         if (ultimo == ';') ok(num, "return correcto");
         else mal(num, "falta ';' al final del return");
     }
-    else if (empieza(l, "int") || empieza(l, "float") || empieza(l, "char") || empieza(l, "double")) {
-        if (strchr(l, '(')) {
-            if (abre != cierra) mal(num, "parentesis sin cerrar en la funcion");
-            else ok(num, "funcion bien");
-        }
-        else if (ultimo != ';') mal(num, "falta ';' en la declaracion");
-        else ok(num, "declaracion bien");
+    // ===== MEJORADO  declaraciones con revisar_declaracion() =====
+    else if (es_tipo(l)) {
+        revisar_declaracion(l, num);
     }
     else if (es_llamada(l, fn)) {
         if (abre != cierra) {
@@ -415,11 +469,9 @@ void revisar_linea(char *l, int num) {
     else if (abre != cierra) {
         mal(num, "parentesis sin cerrar");
     }
-    //  ya no hace falta mirar el else aqui =====
     else if (ultimo == ';' || ultimo == '{' || ultimo == '}') {
         ok(num, "linea correcta");
     }
-    // avisar si la sentencia sigue en la otra linea =====
     else if (strchr(",(+-*/&|=", ultimo) != NULL) {
         aviso(num, "la sentencia parece seguir en la siguiente linea");
     }
