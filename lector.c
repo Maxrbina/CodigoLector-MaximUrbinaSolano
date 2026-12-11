@@ -147,12 +147,16 @@ int conocida(char *nombre) {
     return 0;
 }
 
-//  revisar_llamada(): valida printf (% y argumentos) 
+//  revisar_llamada() tambien revisa scanf (&) 
 // revisa printf(...) y scanf(...): comillas, % y argumentos
 void revisar_llamada(char *l, int num, char *nombre) {
     char texto[200];
     int i = strlen(nombre);
     int especif = 0, args = 0;
+    // >>> NUEVO (scanf)
+    int es_scanf = strcmp(nombre, "scanf") == 0;
+    char tipos_f[20];                       // guarda el tipo de cada % (d, s, f ...)
+    // <<< fin de lo nuevo
 
     while (l[i] == ' ') i++;
     if (l[i] != '(') {
@@ -184,6 +188,9 @@ void revisar_llamada(char *l, int num, char *nombre) {
             }
             while (l[i] != '\0' && strchr("0123456789.-+ lh", l[i]) != NULL) i++;
             if (l[i] != '\0' && strchr("dicufsxXp", l[i]) != NULL) {
+    // >>> NUEVO (scanf)
+                if (especif < 20) tipos_f[especif] = l[i];
+    // <<< fin de lo nuevo
                 especif++;
                 i++;
             } else {
@@ -218,6 +225,13 @@ void revisar_llamada(char *l, int num, char *nombre) {
             }
             if (inicio && c != ' ') {       // c es la primera letra de un argumento
                 inicio = 0;
+    // >>> NUEVO (scanf)
+                if (es_scanf && args <= especif && args <= 20 && tipos_f[args - 1] != 's' && c != '&') {
+                    sprintf(texto, "scanf: al argumento %d le falta el & (ej. &variable)", args);
+                    mal(num, texto);
+                    return;
+                }
+    // <<< fin de lo nuevo
             }
             if (c == '\'') {
                 i = fin_caracter(l, i);
@@ -279,9 +293,12 @@ void revisar_linea(char *l, int num) {
     else if (l[0] == '#') {
         ok(num, "directiva correcta");          // #define, #ifdef ...
     }
-    //  printf usa revisar_llamada() 
     else if (empieza(l, "printf")) {
         revisar_llamada(l, num, "printf");
+    }
+    //
+    else if (empieza(l, "scanf")) {
+        revisar_llamada(l, num, "scanf");
     }
     else if (empieza(l, "if") || empieza(l, "while") || empieza(l, "for")) {
         if (abre == 0 || abre != cierra) mal(num, "parentesis mal en la condicion");
