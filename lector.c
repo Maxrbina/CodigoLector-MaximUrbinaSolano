@@ -8,7 +8,6 @@
 #define ARCHIVO "Descargas/ejemplo.txt"
 
 int total_ok = 0, total_error = 0;                    // contadores del resumen
-// ===== MEJORADO (paso 19): variable global =====
 int pila[100];                          // linea donde se abrio cada llave {
 int nllaves = 0;                          // cuantas llaves siguen abiertas
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
@@ -97,7 +96,6 @@ void aviso(int num, char *msg) {
     total_aviso++;
 }
 
-// ===== MEJORADO contar() ahora guarda la linea de cada llave =====
 // cuenta comillas, parentesis y llaves de la linea (sin contar lo que esta dentro de comillas)
 // los parentesis se comparan linea por linea (abre contra cierra);
 // las llaves se guardan en una pila con el numero de linea donde se abrieron
@@ -396,6 +394,105 @@ void revisar_declaracion(char *l, int num) {
     }
 }
 
+// ===== NUEVO  variables: guardar las declaradas y avisar las que no existen =====
+// ---------- variables: guardar las que se declaran y avisar de las que no existen ----------
+char vars[200][50];
+int nvars = 0;
+
+int existe_var(char *nombre) {
+    for (int k = 0; k < nvars; k++)
+        if (strcmp(vars[k], nombre) == 0) return 1;
+    return 0;
+}
+
+void agregar_var(char *nombre) {
+    if (nvars < 200 && !existe_var(nombre)) strcpy(vars[nvars++], nombre);
+}
+
+char *reservadas[] = {"if", "else", "while", "for", "do", "switch", "case", "default", "break",
+                      "continue", "return", "sizeof", "struct", "enum", "union", "typedef",
+                      "const", "static", "NULL", "EOF", "stdin", "stdout", "stderr", NULL};
+
+int es_reservada(char *p) {
+    for (int k = 0; reservadas[k] != NULL; k++)
+        if (strcmp(p, reservadas[k]) == 0) return 1;
+    return 0;
+}
+
+int es_tipo_palabra(char *p) {
+    for (int k = 0; tipos[k] != NULL; k++)
+        if (strcmp(p, tipos[k]) == 0) return 1;
+    return 0;
+}
+
+// ayuda: l[i] es una comilla doble ("). Devuelve donde se cierra el texto
+int fin_texto(char *l, int i) {
+    i++;
+    while (l[i] != '\0' && l[i] != '"') {
+        if (l[i] == '\\' && l[i + 1] != '\0') i++;
+        i++;
+    }
+    return i;
+}
+
+// lee la linea palabra por palabra: guarda los nombres que se declaran
+// y avisa cuando se usa un nombre que no existe
+void palabras(char *l, int num) {
+    char p[50], texto[200];
+    int i = 0, prof = 0, nueva = 0;
+    int decl = es_tipo(l);                  // la linea empieza con un tipo: int a, b;
+
+    while (l[i] != '\0') {
+        char c = l[i];
+        if (c == '"') {                     // saltar el texto entre comillas
+            i = fin_texto(l, i);
+            if (l[i] == '\0') break;
+            i++;
+            continue;
+        }
+        if (c == '\'') {                    // saltar un caracter como 'a'
+            i = fin_caracter(l, i);
+            if (l[i] == '\0') break;
+            i++;
+            continue;
+        }
+        if (isdigit(c)) {                   // numeros: 10, 3.14, 0x1F
+            while (isalnum(l[i]) || l[i] == '.') i++;
+            continue;
+        }
+        if (c == '(' || c == '[' || c == '{') prof++;
+        if (c == ')' || c == ']' || c == '}') prof--;
+        if (c == ',' && prof == 0 && decl) nueva = 1;     // en  int a, b;  tambien se declara b
+
+        if (isalpha(c) || c == '_') {
+            int j = 0;
+            int de_estructura = i > 0 && (l[i - 1] == '.' || (i > 1 && l[i - 1] == '>' && l[i - 2] == '-'));
+            while ((isalnum(l[i]) || l[i] == '_') && j < 49) p[j++] = l[i++];
+            p[j] = '\0';
+            while (isalnum(l[i]) || l[i] == '_') i++;
+
+            if (de_estructura) continue;                  // persona.nombre
+            if (es_tipo_palabra(p)) { nueva = 1; continue; }
+            if (es_reservada(p)) continue;
+            if (nueva) {                                  // viene despues de un tipo: se esta declarando
+                agregar_var(p);
+                nueva = 0;
+                continue;
+            }
+            int k = i;
+            while (l[k] == ' ') k++;
+            if (l[k] == '(') continue;                    // es una llamada a funcion
+            if (!existe_var(p) && !conocida(p)) {
+                sprintf(texto, "posible variable no declarada: '%s'", p);
+                aviso(num, texto);
+                agregar_var(p);                           // avisar solo una vez
+            }
+            continue;
+        }
+        i++;
+    }
+}
+
 // revisa UNA linea (ya limpia) y dice si esta bien o mal
 void revisar_linea(char *l, int num) {
     char texto[400];
@@ -408,8 +505,18 @@ void revisar_linea(char *l, int num) {
         else
             mal(num, "el include debe ser <x.h> o \"x.h\"");
     }
+    // ===== MEJORADO el #define guarda su nombre como conocido =====
     else if (l[0] == '#') {
-        ok(num, "directiva correcta");          // #define, #ifdef ...
+        if (strncmp(l, "#define", 7) == 0) {    // guardar el nombre del #define como conocido
+            char *p = l + 7;
+            char nombre[50];
+            int j = 0;
+            while (*p == ' ') p++;
+            while ((isalnum(*p) || *p == '_') && j < 49) nombre[j++] = *p++;
+            nombre[j] = '\0';
+            agregar_var(nombre);
+        }
+        ok(num, "directiva correcta");
     }
     else if (empieza(l, "printf")) {
         revisar_llamada(l, num, "printf");
@@ -477,6 +584,9 @@ void revisar_linea(char *l, int num) {
     else {
         mal(num, "falta ';' al final de la linea");
     }
+    // ===== NUEVO : revisar las variables de la linea =====
+    if (l[0] != '#' && !empieza(l, "case") && !empieza(l, "default"))
+        palabras(l, num);                   // avisa si se usa una variable que no existe
 }
 
 int main() {
@@ -513,7 +623,6 @@ int main() {
     }
     fclose(f);
 
-    // ===== NUEVO (paso 19): llaves sin cerrar con su linea y existe main =====
     actual[0] = '\0';
     if (en_comentario) mal(num, "comentario /* ... */ sin cerrar");
     for (int k = (nllaves < 100 ? nllaves : 100) - 1; k >= 0; k--) {     // las llaves que quedaron abiertas
@@ -522,6 +631,13 @@ int main() {
     }
     if (!hay_main) mal(num, "no se encontro la funcion main");
 
-    printf("\nLineas leidas: %d | Correctas: %d | Errores: %d | Avisos: %d\n", num, total_ok, total_error, total_aviso);
+    //  resumen final 
+    printf("\n===== RESUMEN =====\n");
+    printf("Lineas leidas: %d\n", num);
+    printf("Correctas:     %d\n", total_ok);
+    printf("Errores:       %d\n", total_error);
+    printf("Avisos:        %d\n", total_aviso);
+    if (total_error == 0) printf("\nResultado: el codigo esta bien estructurado\n");
+    else printf("\nResultado: corrige los errores y vuelve a revisar\n");
     return total_error == 0 ? 0 : 1;
 }
