@@ -8,12 +8,13 @@
 #define ARCHIVO "Descargas/ejemplo.txt"
 
 int total_ok = 0, total_error = 0;                    // contadores del resumen
-int llaves = 0;                                      // llaves { abiertas en todo el archivo
+// ===== MEJORADO (paso 19): variable global =====
+int pila[100];                          // linea donde se abrio cada llave {
+int nllaves = 0;                          // cuantas llaves siguen abiertas
 int abre = 0, cierra = 0, comillas = 0;              // simbolos de la linea actual
 char actual[256];                                    // la linea actual (para mostrarla si hay error)
 int en_comentario = 0;   // 1 si estamos dentro de un /* ... */
 int total_aviso = 0;     // contador de avisos
-// ===== NUEVO (paso 18): variable global =====
 int hay_main = 0;        // 1 si se encontro la funcion main
 
 void revisar_linea(char *l, int num);   // prototipo: se usa antes de definirla
@@ -96,8 +97,10 @@ void aviso(int num, char *msg) {
     total_aviso++;
 }
 
+// ===== MEJORADO contar() ahora guarda la linea de cada llave =====
 // cuenta comillas, parentesis y llaves de la linea (sin contar lo que esta dentro de comillas)
-// los parentesis se comparan linea por linea (abre contra cierra); las llaves en todo el archivo
+// los parentesis se comparan linea por linea (abre contra cierra);
+// las llaves se guardan en una pila con el numero de linea donde se abrieron
 void contar(char *l, int num) {
     int en_texto = 0;
     for (int i = 0; l[i] != '\0'; i++) {
@@ -125,14 +128,12 @@ void contar(char *l, int num) {
             cierra++;
         }
         else if (l[i] == '{') {
-            llaves++;
+            if (nllaves < 100) pila[nllaves] = num;     // guardar en que linea se abrio
+            nllaves++;
         }
         else if (l[i] == '}') {
-            llaves--;
-            if (llaves < 0) {
-                mal(num, "'}' de mas: no hay '{' que abrir");
-                llaves = 0;
-            }
+            if (nllaves == 0) mal(num, "'}' de mas: no hay '{' que abrir");
+            else nllaves--;
         }
     }
 }
@@ -334,7 +335,6 @@ void revisar_control(char *l, int num, char *palabra) {
         revisar_linea(resto, num);          // si hay algo mas en la misma linea, tambien se revisa
 }
 
-// ===== revisar_declaracion() =====
 char *tipos[] = {"int", "float", "double", "char", "long", "short", "unsigned", "signed", "void", "FILE", "size_t", NULL};
 
 // 1 si la linea empieza con un tipo de dato
@@ -447,7 +447,6 @@ void revisar_linea(char *l, int num) {
         if (ultimo == ';') ok(num, "return correcto");
         else mal(num, "falta ';' al final del return");
     }
-    // ===== MEJORADO  declaraciones con revisar_declaracion() =====
     else if (es_tipo(l)) {
         revisar_declaracion(l, num);
     }
@@ -481,7 +480,7 @@ void revisar_linea(char *l, int num) {
 }
 
 int main() {
-    char ruta[300], linea[256];
+    char ruta[300], linea[256], texto[200];
     char *home = getenv("HOME");               // carpeta personal, ej: /home/maxim
     int num = 0;
 
@@ -514,9 +513,14 @@ int main() {
     }
     fclose(f);
 
+    // ===== NUEVO (paso 19): llaves sin cerrar con su linea y existe main =====
     actual[0] = '\0';
     if (en_comentario) mal(num, "comentario /* ... */ sin cerrar");
-    if (llaves != 0) mal(num, "las llaves { } no estan balanceadas");
+    for (int k = (nllaves < 100 ? nllaves : 100) - 1; k >= 0; k--) {     // las llaves que quedaron abiertas
+        sprintf(texto, "la llave '{' de la linea %d nunca se cierra", pila[k]);
+        mal(num, texto);
+    }
+    if (!hay_main) mal(num, "no se encontro la funcion main");
 
     printf("\nLineas leidas: %d | Correctas: %d | Errores: %d | Avisos: %d\n", num, total_ok, total_error, total_aviso);
     return total_error == 0 ? 0 : 1;
